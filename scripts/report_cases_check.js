@@ -82,6 +82,17 @@ const cases = [
   ["a date is never the range", "Previous result: Potassium 6.9 mmol/L (2025-03-01)\nPotassium 4.2 mmol/L 3.5-5.1", (a) => [
     panel(a, "potassium")?.rangeText !== "2025-03", panel(a, "potassium")?.status !== "below", a.riskLevel === "urgent",
   ]],
+  // 24 Dec 2026 (same fix as the website, 23 Dec): with "(Ref ...)" after each value, the second test
+  // was dropped and its H flag was put on the first test ("glucose 98 above", no potassium).
+  ["two tests side by side with Ref labels", "Glucose 98 mg/dL (Ref 70-99) | Potassium 5.9 mmol/L (Ref 3.5-5.1) H", (a) => [
+    panel(a, "glucose")?.status === "within", panel(a, "potassium")?.value === 5.9, panel(a, "potassium")?.status === "above",
+  ]],
+  ["an in-range second test after a Reference range label is not dropped", "Hemoglobin 9.1 g/dL (Reference range 13.5-17.5) L    Sodium 140 mmol/L (Reference range 136-145)", (a) => [
+    panel(a, "hemoglobin")?.status === "below", panel(a, "sodium")?.value === 140, panel(a, "sodium")?.status === "within",
+  ]],
+  ["a test name in a reference note is not a second test", "Potassium 5.9 mmol/L H   Potassium ref 3.5-5.1", (a) => [
+    panel(a, "potassium")?.value === 5.9, panel(a, "potassium")?.status === "above", panel(a, "potassium")?.rangeText === "3.5-5.1",
+  ]],
 ];
 
 let failed = 0;
