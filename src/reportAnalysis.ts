@@ -1,4 +1,5 @@
 import { SCAN_TEXT, explainScanReport, type ScanExplanation } from "./scanReport";
+import { noResultLines, unreadFlaggedLines, unreadKnownLines } from "./unreadLines";
 import { LAB_TEST_NAMES_ES, RANGE_PATTERN, cutAtNextTest, normalizeReportText, readLabPanel, type LabPanelResult, type LabPanelStatus } from "./labPanel";
 // On-device report explanation, shared with the FollowThrough Health web app.
 // Generated from carewise-frontend/script.js (analyzeReportTextLocally and the
@@ -31,6 +32,10 @@ export type ReportAnalysis = {
   scanOnly: boolean;
   // No results could be read, so no score is shown.
   noData: boolean;
+  // Lines the person must check on their own report, quoted as printed (src/unreadLines.ts).
+  unreadFlagged?: string[];
+  unreadKnown?: string[];
+  noResult?: string[];
 };
 type MarkerValues = {
   ldl: number | null;
@@ -764,6 +769,9 @@ export function analyzeReportTextLocally(rawText: string): ReportAnalysis {
     scan,
     scanOnly,
     noData,
+    unreadFlagged: unreadFlaggedLines(rawText),
+    unreadKnown: unreadKnownLines(rawText, panelResults),
+    noResult: noResultLines(rawText),
   };
 }
 

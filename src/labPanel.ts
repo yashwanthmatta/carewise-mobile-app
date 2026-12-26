@@ -89,13 +89,15 @@ export const LAB_TESTS: LabTest[] = [
   { key: "psa", name: "PSA (prostate)", es: "PSA (próstata)", aliases: ["prostate specific antigen", "psa"], what: "A protein made by the prostate.", whatEs: "Una proteína producida por la próstata." }
 ];
 
-const UNIT_PATTERN = /(?:x\s?10\^?E?\d+\s?\/\s?[uµμ]?l|10\^?\d+\s?\/\s?[uµμ]?l|[km]\/[uµμ]l|thousand\/[uµμ]l|million\/[uµμ]l|cells\/[uµμ]l|ml\/min(?:\/1\.73\s?m2)?|mg\/dl|(?:[uµμ]|mc)g\/dl|(?:[uµμ]|mc)g\/l|(?:[uµμ]|mc)g\/ml|gm\/dl|g\/dl|g\/l|mg\/l|lakhs?\s?\/\s?(?:cu\.?\s?mm|[uµμ]l)|lakhs?|mmol\/l|[uµμ]mol\/l|nmol\/l|pmol\/l|meq\/l|miu\/l|[uµμ]iu\/ml|iu\/l|u\/l|ng\/ml|ng\/dl|ng\/l|pg\/ml|mm\/hr?|seconds|sec|fl|pg|%)/i;
+export const UNIT_PATTERN = /(?:x\s?10\^?E?\d+\s?\/\s?[uµμ]?l|10\^?\d+\s?\/\s?[uµμ]?l|[km]\/[uµμ]l|thousand\/[uµμ]l|million\/[uµμ]l|cells\/[uµμ]l|ml\/min(?:\/1\.73\s?m2)?|mg\/dl|(?:[uµμ]|mc)g\/dl|(?:[uµμ]|mc)g\/l|(?:[uµμ]|mc)g\/ml|gm\/dl|g\/dl|g\/l|mg\/l|lakhs?\s?\/\s?(?:cu\.?\s?mm|[uµμ]l)|lakhs?|mmol\/l|[uµμ]mol\/l|nmol\/l|pmol\/l|meq\/l|miu\/l|[uµμ]iu\/ml|iu\/l|u\/l|ng\/ml|ng\/dl|ng\/l|pg\/ml|mm\/hr?|seconds|sec|fl|pg|%)/i;
 export const RANGE_PATTERN = /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)|(<=?|>=?|≤|≥)\s*(\d+(?:\.\d+)?)/;
 // Dates ("2025-03-01", "03/01/2025", "01.03.2025", never a range like "8.6-10.3") are blanked out before a range is looked for, so a date is
 // never read as the lab's range.
-const DATE_PATTERN = /\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b/g;
+// A letter misread for a digit in photo text ("45O", "O.6", "l2.0").
+export const OCR_GLUED_LETTER = /(?<![A-Za-z])[OoIl|](?=[.,]?\d)|(?<=\d[.,]?)[OoIlS|](?![A-Za-z])/;
+export const DATE_PATTERN = /\b\d{4}-\d{1,2}-\d{1,2}\b|\b\d{1,2}\/\d{1,2}\/\d{2,4}\b|\b\d{1,2}\.\d{1,2}\.\d{4}\b/g;
 const FLAG_PATTERN = /(?:^|[\s(])(HH|LL|H|L|High|Low|HIGH|LOW|Critical|CRITICAL|CRIT|Panic|PANIC|Abnormal|ABNORMAL)(?=[\s*)]|$)/;
-const COMPILED = LAB_TESTS.map((test) => ({ test, patterns: test.aliases.map((alias) => new RegExp(`\\b${alias}\\b`, "i")) }));
+export const COMPILED = LAB_TESTS.map((test) => ({ test, patterns: test.aliases.map((alias) => new RegExp(`\\b${alias}\\b`, "i")) }));
 
 function statusFrom(value: number, flag: string, low: number | null, high: number | null, bound: string): LabPanelStatus {
   const upper = flag.toUpperCase();
@@ -230,12 +232,12 @@ function joinWrappedNames(lines: string[]): string[] {
 // the later name is followed by its own number, so "LDL cholesterol 148" stays whole.
 // Tests read by their own rules (lipids, A1C, vitamin D) still mark where a side-by-side row splits.
 const SPLIT_ONLY_NAMES = [String.raw`\b(?:hemoglobin\s*a1c|hba1c|a1c)\b`, String.raw`\bldl\b`, String.raw`\b(?:total cholesterol|cholesterol,?\s*total)\b`, String.raw`\btriglycerides\b`, String.raw`\bvitamin d\b`];
-const COMPILED_GLOBAL = [...COMPILED.flatMap(({ patterns }) => patterns.map((pattern) => pattern.source)), ...SPLIT_ONLY_NAMES].map((source) => new RegExp(source, "gi"));
+export const COMPILED_GLOBAL = [...COMPILED.flatMap(({ patterns }) => patterns.map((pattern) => pattern.source)), ...SPLIT_ONLY_NAMES].map((source) => new RegExp(source, "gi"));
 // Names inside brackets are notes ("eGFR 44 (creatinine-based)"), never a second test.
 function depthBefore(line: string, index: number): number {
   return (line.slice(0, index).match(/\(/g) || []).length - (line.slice(0, index).match(/\)/g) || []).length;
 }
-function splitSideBySide(line: string): string[] {
+export function splitSideBySide(line: string): string[] {
   const names = COMPILED_GLOBAL.flatMap((pattern) => [...line.matchAll(pattern)].map((match) => ({ index: match.index ?? 0, end: (match.index ?? 0) + match[0].length })));
   if (names.length < 2) return [line];
   names.sort((a, b) => a.index - b.index || b.end - a.end);
@@ -317,7 +319,11 @@ export function readLabPanel(text: string): LabPanelResult[] {
     // A number glued to letters ("S.9", "1O8") is a misread, not a result: read nothing
     // rather than a wrong value (an A1C of 9 %, or a glucose of 1 mg/dL).
     const numberAt = valueMatch.index + valueMatch[0].length - valueMatch[2].length;
-    if (/[A-Za-z][.,]?$/.test(rest.slice(Math.max(0, numberAt - 2), numberAt)) || /^[OoIlS|]\d/.test(rest.slice(numberAt + valueMatch[2].length))) return;
+    // 26 Dec 2026, from the website (13-15 Dec): also a misread letter right after the number ("45O" for 450
+    // was read as 45, low, when the report says 450, high) and a decimal split by spaces ("6. 4" or "6 . 4"
+    // was read as 6).
+    const afterNumber = rest.slice(numberAt + valueMatch[2].length);
+    if (/[A-Za-z][.,]?$/.test(rest.slice(Math.max(0, numberAt - 2), numberAt)) || /^[OoIlS|](?:\d|(?![A-Za-z]))/.test(afterNumber) || /^\s*\.\s*\d/.test(afterNumber)) return;
     // A repeat counts only when it is a plain result with a unit or range, not a goal like "<100".
     if (repeat && valueMatch[1]) return;
     // A blank result: the only number is the start of the range ("Potassium  mmol/L  3.5-5.1").
@@ -330,6 +336,9 @@ export function readLabPanel(text: string): LabPanelResult[] {
     if (unitMatch && unitMatch.index !== undefined) after = after.slice(0, unitMatch.index) + " " + after.slice(unitMatch.index + unitMatch[0].length);
     const flag = after.match(FLAG_PATTERN)?.[1] ?? "";
     after = after.replace(DATE_PATTERN, " ");
+    // A misread letter touching a number of the range ("O.6-1.2" read as 6-1.2, "l2.0-15.5" read as
+    // 2.0-15.5) makes the range unsure, so nothing is read rather than a wrong in/out-of-range answer.
+    if (OCR_GLUED_LETTER.test(after)) return;
     const range = after.match(RANGE_PATTERN);
     if (repeat && !unit && !range) return;
     const low = range ? (range[1] !== undefined ? Number(range[1]) : range[3].startsWith(">") || range[3] === "≥" ? Number(range[4]) : null) : null;

@@ -8,7 +8,7 @@ const ts = require("typescript");
 
 const root = path.resolve(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "carewise-speech-"));
-for (const name of ["labPanel", "scanReport", "reportAnalysis", "personalPlan", "reportView", "spokenText"]) {
+for (const name of ["labPanel", "scanReport", "unreadLines", "reportAnalysis", "personalPlan", "reportView", "spokenText"]) {
   const source = fs.readFileSync(path.join(root, "src", `${name}.ts`), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   fs.writeFileSync(path.join(out, `${name}.js`), js);
