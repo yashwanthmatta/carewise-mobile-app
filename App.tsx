@@ -4,6 +4,7 @@ import {
   type ScrollViewInstance,
   AppState,
   Linking,
+  Platform,
   Pressable,
   SafeAreaView,
   ScrollView,
@@ -46,6 +47,7 @@ import RemindersScreen from "./src/RemindersScreen";
 import { buildHistoryBriefText, getRecordFor, normalizeRecordPerson } from "./src/healthRecord";
 import { buildPersonalPlan } from "./src/personalPlan";
 import { LAB_PANEL_TEXT } from "./src/labPanel";
+import { UNREAD_TEXT } from "./src/unreadLines";
 import { SCAN_TEXT } from "./src/scanReport";
 import { EarlyAccessForm, FeedbackCard } from "./src/FeedbackCard";
 import { trackUsage } from "./src/productSignals";
@@ -980,6 +982,18 @@ export default function App() {
           return (
           <View style={styles.card}>
             <Text style={styles.eyebrow}>{uiText("eyebrow", "FollowThrough Health explanation")}</Text>
+            {/* Shown above the summary, as on the website, so a line FollowThrough Health did not read is never hidden behind "in range". */}
+            {localAnalysis && !localAnalysis.scanOnly ? ([
+              ["noResult", localAnalysis.noResult || [], UNREAD_TEXT[lang].noResultTitle, UNREAD_TEXT[lang].noResultBody],
+              ["unreadKnown", localAnalysis.unreadKnown || [], UNREAD_TEXT[lang].knownTitle, UNREAD_TEXT[lang].knownBody],
+              ["unreadFlagged", localAnalysis.unreadFlagged || [], UNREAD_TEXT[lang].flaggedTitle, UNREAD_TEXT[lang].flaggedBody],
+            ] as const).filter(([, lines]) => lines.length).map(([key, lines, title, body]) => (
+              <View key={key} style={styles.unreadBox} accessibilityRole="summary">
+                <Text style={styles.unreadTitle} accessibilityRole="header">{title(lines.length)}</Text>
+                {lines.map((line, index) => <Text key={`${index}-${line}`} style={styles.unreadLine}>{line}</Text>)}
+                <Text style={styles.bodyText}>{body}</Text>
+              </View>
+            )) : null}
             {view && (view.headline || view.body.length) ? (
               <View style={[styles.summaryBox, view.urgent ? styles.summaryUrgent : view.outside || view.cards.length ? styles.summaryAttention : styles.summaryClear]}>
                 <Text style={styles.summaryEyebrow}>{view.title.toUpperCase()}</Text>
@@ -1399,6 +1413,9 @@ const styles = StyleSheet.create({
   summaryHeadline: { fontSize: 21, fontWeight: "800", color: INK, lineHeight: 27 },
   summaryHeadlineUrgent: { color: "#991b1b" },
   summaryNext: { fontWeight: "700", marginTop: 4 },
+  unreadBox: { borderRadius: 16, borderWidth: 1, borderLeftWidth: 4, borderColor: colors.attention, padding: 16, gap: 6, marginBottom: 8, backgroundColor: colors.attentionSoft },
+  unreadTitle: { fontSize: 17, fontWeight: "800", color: colors.attentionInk },
+  unreadLine: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontSize: 15, color: colors.ink, backgroundColor: colors.surface, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 4 },
   resultCardOther: { borderLeftColor: "#64748b" },
   resultCard: { borderWidth: 1, borderColor: LINE, borderLeftWidth: 4, borderLeftColor: colors.attention, borderRadius: 14, padding: 16, gap: 4, marginBottom: 12, backgroundColor: colors.surface },
   resultCardCritical: { borderLeftColor: "#b91c1c", backgroundColor: "#fffafa" },

@@ -7,7 +7,7 @@ const ts = require("typescript");
 
 const root = path.resolve(__dirname, "..");
 const out = fs.mkdtempSync(path.join(os.tmpdir(), "carewise-cases-"));
-for (const name of ["labPanel", "scanReport", "reportAnalysis"]) {
+for (const name of ["labPanel", "scanReport", "unreadLines", "reportAnalysis"]) {
   const source = fs.readFileSync(path.join(root, "src", `${name}.ts`), "utf8");
   const js = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText;
   fs.writeFileSync(path.join(out, `${name}.js`), js);
@@ -82,6 +82,35 @@ const cases = [
   ["a date is never the range", "Previous result: Potassium 6.9 mmol/L (2025-03-01)\nPotassium 4.2 mmol/L 3.5-5.1", (a) => [
     panel(a, "potassium")?.rangeText !== "2025-03", panel(a, "potassium")?.status !== "below", a.riskLevel === "urgent",
   ]],
+  // 24 Dec 2026 (same fix as the website, 23 Dec): with "(Ref ...)" after each value, the second test
+  // was dropped and its H flag was put on the first test ("glucose 98 above", no potassium).
+  ["two tests side by side with Ref labels", "Glucose 98 mg/dL (Ref 70-99) | Potassium 5.9 mmol/L (Ref 3.5-5.1) H", (a) => [
+    panel(a, "glucose")?.status === "within", panel(a, "potassium")?.value === 5.9, panel(a, "potassium")?.status === "above",
+  ]],
+  ["an in-range second test after a Reference range label is not dropped", "Hemoglobin 9.1 g/dL (Reference range 13.5-17.5) L    Sodium 140 mmol/L (Reference range 136-145)", (a) => [
+    panel(a, "hemoglobin")?.status === "below", panel(a, "sodium")?.value === 140, panel(a, "sodium")?.status === "within",
+  ]],
+  ["a test name in a reference note is not a second test", "Potassium 5.9 mmol/L H   Potassium ref 3.5-5.1", (a) => [
+    panel(a, "potassium")?.value === 5.9, panel(a, "potassium")?.status === "above", panel(a, "potassium")?.rangeText === "3.5-5.1",
+  ]],  // 26 Dec 2026: lines the app could not read are listed word for word above the summary, as on the
+  // website, so a report is never called "within the lab's ranges" while a result is hidden.
+  ["a known test printed range first, beside a normal one, is listed", "Potassium 3.5-5.1 6.9    Sodium 140 136-145", (a) => [
+    panel(a, "sodium")?.status === "within", !panel(a, "potassium"), a.unreadKnown.length === 1, a.unreadKnown[0] === "Potassium 3.5-5.1 6.9    Sodium 140 136-145",
+  ]],
+  ["a reactive result on a test the app does not explain is listed", "Hepatitis C Antibody Reactive (Nonreactive)\nPotassium 4.2 mmol/L 3.5-5.1", (a) => [
+    a.unreadFlagged.length === 1, a.unreadFlagged[0] === "Hepatitis C Antibody Reactive (Nonreactive)", panel(a, "potassium")?.status === "within",
+  ]],
+  ["a negative result is not listed", "Hepatitis C Antibody Nonreactive (Nonreactive)\nCOVID-19 PCR Not detected\nPotassium 4.2 mmol/L 3.5-5.1", (a) => [a.unreadFlagged.length === 0]],
+  ["a Spanish result line is listed", "Potasio 6,9 mmol/L 3,5-5,1 CRITICO\nTSH 2.1 mIU/L 0.4-4.5", (a) => [a.unreadFlagged.length === 1, /^Potasio/.test(a.unreadFlagged[0] || "")]],
+  ["a pending result is listed as having no result", "Potassium PENDING\nSodium 140 mmol/L 136-145", (a) => [a.noResult.length === 1, a.noResult[0] === "Potassium PENDING", !panel(a, "potassium")]],
+  ["a name, a blank line and its result are listed", "Potassium\n\n6.4 mmol/L 3.5-5.1\nSodium 140 mmol/L 136-145", (a) => [!panel(a, "potassium"), a.unreadKnown.includes("Potassium"), a.unreadKnown.includes("6.4 mmol/L 3.5-5.1")]],
+  ["an ordinary report has no notice", "Sodium 140 mmol/L 136-145\nPotassium 4.2 mmol/L 3.5-5.1\nTSH 2.1 mIU/L 0.4-4.5", (a) => [a.unreadKnown.length === 0 && a.unreadFlagged.length === 0 && a.noResult.length === 0]],
+  // Photo misreads, from the website (13-15 Dec): nothing is read rather than a wrong value, and the line is listed.
+  ["a letter after a number is not read as a shorter number", "Glucose 45O mg/dL 70-99\nSodium 140 mmol/L 136-145", (a) => [!panel(a, "glucose"), a.unreadKnown.includes("Glucose 45O mg/dL 70-99")]],
+  ["a decimal split by a space is not read as a whole number", "Potassium 6. 4 mmol/L 3.5-5.1\nPotassium 6 . 4 mmol/L 3.5-5.1", (a) => [!panel(a, "potassium"), a.unreadKnown.length === 2]],
+  ["a misread letter in the range is not read as a different range", "Hemoglobin 9.1 g/dL l2.0-15.5\nCreatinine 2.1 mg/dL O.6-1.2", (a) => [!panel(a, "hemoglobin"), !panel(a, "creatinine"), a.unreadKnown.length === 2]],
+  ["a digit misread inside a name is listed", "P0tassium 6.4 mmol/L 3.5-5.1\nSodium 140 mmol/L 136-145", (a) => [a.unreadFlagged.includes("P0tassium 6.4 mmol/L 3.5-5.1")]],
+  ["ordinary values are still read", "Glucose 98 mg/dL 70-99\nVitamin B12 450 pg/mL 200-900\nHemoglobin 12.0 g/dL 12.0-15.5", (a) => [panel(a, "glucose")?.value === 98, panel(a, "b12")?.value === 450, panel(a, "hemoglobin")?.status === "within"]],
 ];
 
 let failed = 0;
